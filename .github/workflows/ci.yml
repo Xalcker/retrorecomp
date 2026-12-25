@@ -92,6 +92,7 @@ jobs:
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -o ram_code_test tests/ram_code_test.c && ./ram_code_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o z80_dis_test tests/z80_dis_test.c \
              shared/z80_dis.c shared/z80.c && ./z80_dis_test
+          cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o z80_int_test tests/z80_int_test.c && ./z80_int_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o comun_test \
              tests/comun_test.c shared/settings.c shared/files.c shared/audio.c -lm && ./comun_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -Ishared -Itests/stub $(pkg-config --cflags sdl2) -o player_touch_test \

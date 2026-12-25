@@ -62,18 +62,19 @@ int z80_service(struct Z80_HOST *g, Z80 *z)
         return 11;
     }
     if (z->irq && z->iff1 && !ei_was) {
-        /* Interrupción: el bus de datos lee $FF (IM 0 ejecuta RST 38h). Desde un HALT se apila la
+        /* Interrupción: el byte del bus lo da la consola (Z80_INT_BUS, en z80_ops.h; $FF si no dice). En IM 0 se
+         * toma como un RST, que es lo que pone el hardware de la época ($FF es RST 38h). Desde un HALT se apila la
          * instrucción siguiente, donde ya quedó el PC (en GENRecomp se apilaba una más: corregido aquí) */
         z->halted = 0;
         z->iff1 = z->iff2 = 0;
         z_inc_r(z);
         z_push(&s, z->pc);
         if (z->im == 2) {
-            uint16_t v = (uint16_t)(z->i << 8 | 0xFF);
+            uint16_t v = (uint16_t)(z->i << 8 | (uint8_t)Z80_INT_BUS(g));
             uint8_t lo = z_rd(&s, v);
             z->pc = (uint16_t)(lo | z_rd(&s, (uint16_t)(v + 1)) << 8);
             t = 19;
-        } else { z->pc = 0x38; t = 13; }
+        } else { z->pc = z->im ? 0x38 : (uint16_t)(Z80_INT_BUS(g) & 0x38); t = 13; }
         z->wz = z->pc;
         z->q = 0;
         z->p = 0;

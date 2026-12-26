@@ -5,6 +5,7 @@
 #     prueba los sistemas en serie (el plan gratuito corre 5 jobs de macOS a la vez).
 #   Completo (push a main, etiquetas, cada noche, Run workflow o la etiqueta «ci-completo» en el PR): los cinco
 #     sistemas, todo, en los tres sistemas operativos, más make dist.
+# Si scene.org y sus espejos no responden (DEMOS_OPCIONALES), GEN se prueba sin las demos de Titan y queda un aviso.
 # La regla de protección de main exige solo el job «ci», que junta a todos: así un sistema que el PR no toca
 # (job saltado) no deja checks pendientes. Para probar una herramienta a mano: python3 tests/ci_sistema.py <sistema>.
 
@@ -28,6 +29,7 @@ concurrency:
 env:
   SDL_VIDEODRIVER: dummy
   SDL_AUDIODRIVER: dummy
+  DEMOS_OPCIONALES: "1"
 
 jobs:
   # Qué sistemas probar y en qué nivel
@@ -78,9 +80,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Sintaxis de Python
-        run: python3 -m py_compile retrorecomp_gui.py compat.py tests/contract.py tests/compat_test.py gb/tools/gen_inputs.py gb/tools/truth/*.py shared/*.py gb/tests/*.py nes/tests/*.py gen/tests/*.py neo/tests/*.py sms/tests/*.py
+        run: python3 -m py_compile retrorecomp_gui.py compat.py tests/contract.py tests/compat_test.py tests/testroms_test.py tests/ci_sistema.py gb/tools/gen_inputs.py gb/tools/truth/*.py shared/*.py gb/tests/*.py nes/tests/*.py gen/tests/*.py neo/tests/*.py sms/tests/*.py
       - name: Informe de compatibilidad gemelo en los cinco sistemas (results.json sintéticos)
         run: python3 tests/compat_test.py
+      - name: Las descargas de prueba, con espejos que no responden
+        run: python3 tests/testroms_test.py
       - name: La página no usa nada fuera de la biblioteca estándar ni recursos externos
         run: "! grep -E 'https?://' index.html"
       - name: SDL2
@@ -130,9 +134,10 @@ jobs:
           path: ${{ matrix.sistema }}/testroms
           key: testroms-${{ matrix.sistema }}-Linux-${{ env.SKIP_SST && 'sinsst' || 'sst' }}-${{ hashFiles(format('{0}/tests/testroms.py', matrix.sistema), format('{0}/Makefile', matrix.sistema)) }}
       - name: Compilar y probar
+        id: probar
         run: python3 tests/ci_sistema.py ${{ matrix.sistema }}
       - name: Guardar las ROMs de prueba
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && steps.probar.outputs.incompletas != '1'
         uses: actions/cache/save@v4
         with:
           path: ${{ matrix.sistema }}/testroms

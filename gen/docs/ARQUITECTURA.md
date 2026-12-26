@@ -570,7 +570,8 @@ la ventana lo recorta al dibujo y `icono.ico` (Windows) es ese recorte llevado a
   consolas; `--seed` usa el mismo mando aleatorio (`random_pad.h`) traducido al Genesis.
 - **`make testroms`** (`tests/testroms.py`): las pruebas libres en versiones fijas, en `testroms/` (no se
   versionan): las SingleStepTests del 68000 y del Z80 (comprimidas) y las demos Overdrive (Evoke 2013, la versión para hardware)
-  y Overdrive 2 (Revision 2017: 8 MB con SSF2, solo PAL) de Titan, de scene.org, con su SHA-256. Las
+  y Overdrive 2 (Revision 2017: 8 MB con SSF2, solo PAL) de Titan, de scene.org o de uno de sus espejos, con su
+  SHA-256 (en el CI, con `DEMOS_OPCIONALES=1`, si ninguno responde se omiten las pruebas que las usan, con un aviso). Las
   demos son la meta más exigente (Overdrive 1 corre pero avisa que necesita PAL; Overdrive 2 queda en
   negro). El 240p Test Suite (GPL) no se baja solo: su ROM compilada está en itch.io y compilarla pide
   SGDK; se pone a mano en `testroms/240p/`. La versión 1.21 corre: menú principal, submenús y detecta

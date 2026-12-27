@@ -127,8 +127,9 @@ neocard$(EXE): src/tools/neocard.c $(SHARED)/png.c $(RT)
 	$(CC) $(CFLAGS) -Isrc/runtime -I$(SHARED) -Isrc/platform -o $@ $^ -lm
 
 # m68ktest y z80test ponen su propio bus (memoria plana): no usan el de la consola
-m68ktest$(EXE): $(SHARED)/m68ktest.c $(SHARED)/json.h $(RT)
-	$(CC) $(CFLAGS) -Isrc/runtime -I$(SHARED) -o $@ $(SHARED)/m68ktest.c $(RT) -lm
+# m68ktest compila su propio 68000: en las SingleStepTests, el marco del error de dirección es otro (M68K_ERROR_COMO_SST, en m68k.c)
+m68ktest$(EXE): $(SHARED)/m68ktest.c $(SHARED)/m68k.c $(SHARED)/json.h $(RT)
+	$(CC) $(CFLAGS) -DM68K_ERROR_COMO_SST -Isrc/runtime -I$(SHARED) -o $@ $(SHARED)/m68ktest.c $(SHARED)/m68k.c $(RT) -lm
 
 z80test$(EXE): $(SHARED)/z80test.c $(SHARED)/json.h $(RT)
 	$(CC) $(CFLAGS) -Isrc/runtime -I$(SHARED) -o $@ $(SHARED)/z80test.c $(RT) -lm

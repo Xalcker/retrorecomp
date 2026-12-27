@@ -64,7 +64,7 @@ make dist       # dist/gbrecomp-<versión>-<sistema>.tar.gz (sistema: linux, mac
 ```
 
 Son los mismos objetivos que en NESRecomp, GENRecomp y NEORecomp, y el CI (`.github/workflows/ci.yml`, el mismo flujo en los cuatro) corre
-exactamente eso en Linux, macOS y Windows.
+exactamente eso en Linux; en macOS y Windows, solo al publicar una versión.
 
 **Probar una ROM con el intérprete, sin recompilar** (como `nes juego.nes` en NESRecomp):
 

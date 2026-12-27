@@ -1,10 +1,11 @@
 # CI del monorepo, en dos niveles.
 #   Rápido (cada PR): solo los sistemas que el PR toca (gb/, nes/, gen/, neo/, sms/; shared/ y tests/ tocan a
 #     todos), con RAPIDAS=1 (sin Overdrive, ZEX ni el ciclo de Dragon Blaster) y sin las SingleStepTests salvo que
-#     el PR toque los núcleos de CPU de shared/. Linux un job por sistema; macOS y Windows un job cada uno, que
-#     prueba los sistemas en serie (el plan gratuito corre 5 jobs de macOS a la vez).
+#     el PR toque los núcleos de CPU de shared/. Un job por sistema.
 #   Completo (push a main, etiquetas, cada noche, Run workflow o la etiqueta «ci-completo» en el PR): los cinco
-#     sistemas, todo, en los tres sistemas operativos, más make dist.
+#     sistemas, todo, más make dist.
+# Se prueba en Linux. macOS y Windows (un job cada uno, con los sistemas en serie) corren solo con una etiqueta de
+# versión, porque de ellos salen los paquetes de la release.
 # Si scene.org y sus espejos no responden (DEMOS_OPCIONALES), GEN se prueba sin las demos de Titan y queda un aviso.
 # La regla de protección de main exige solo el job «ci», que junta a todos: así un sistema que el PR no toca
 # (job saltado) no deja checks pendientes. Para probar una herramienta a mano: python3 tests/ci_sistema.py <sistema>.
@@ -98,6 +99,7 @@ jobs:
              shared/z80_dis.c shared/z80.c && ./z80_dis_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o z80_int_test tests/z80_int_test.c && ./z80_int_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o m68k_bus_test tests/m68k_bus_test.c shared/m68k.c && ./m68k_bus_test
+          cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o m68k_error_test tests/m68k_error_test.c shared/m68k.c && ./m68k_error_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ishared -Itests/stub -o comun_test \
              tests/comun_test.c shared/settings.c shared/files.c shared/audio.c -lm && ./comun_test
           cc -std=c99 -O2 -Wall -Wextra -Werror -Ishared -Itests/stub $(pkg-config --cflags sdl2) -o player_touch_test \
@@ -151,7 +153,7 @@ jobs:
 
   macos:
     needs: plan
-    if: needs.plan.outputs.sistemas != '[]'
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: macos-latest
     env:
       RAPIDAS: ${{ needs.plan.outputs.rapidas }}
@@ -173,7 +175,7 @@ jobs:
 
   windows:
     needs: plan
-    if: needs.plan.outputs.sistemas != '[]'
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     defaults:
       run:

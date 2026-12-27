@@ -53,11 +53,8 @@ RAM») es el que no se reescribe así; `difftest` lo delataría).
 
 Comportamientos poco documentados que siguen a las pruebas: banderas N/V de ABCD/SBCD/NBCD; CHK
 compara primero con el límite (38 ciclos, N = signo) y luego el signo (40 ciclos, N = 1), y si no
-atrapa N no cambia; DIVS con desborde termina antes (16/18 ciclos); la
-división entre cero apila la dirección de la instrucción (solo un caso lo cubre); ASR con más pasos que
-bits deja C = X = 0; ADDQ.l a An tarda 6 ciclos. El error de dirección apila el IR, el estado (R/W,
-I/N, código de función), la dirección y como PC la última palabra de programa leída menos 2 (al saltar a
-una dirección impar, el destino menos 4); MOVE a `-(An)` hace el prefetch antes de escribir y un long
+atrapa N no cambia; DIVS con desborde termina antes (16/18 ciclos); ASR con más pasos que
+bits deja C = X = 0; ADDQ.l a An tarda 6 ciclos; MOVE a `-(An)` hace el prefetch antes de escribir y un long
 se escribe en dos pasos (la palabra baja primero), igual que MOVEM a `-(An)` y ADDX/SUBX con `-(An)`.
 
 **Donde no seguimos a las pruebas:** DIVU/DIVS con desborde dejan N = 1 y Z = 0 (las SingleStepTests
@@ -65,6 +62,12 @@ dejan N y Z sin cambiar). NBA Jam Tournament Edition lo demuestra: tras un `divu
 decide con `beq` cómo escribir su EEPROM, y solo con Z = 0 escribe páginas de 4 bytes y reconoce su
 partida al volver a arrancar; Genesis Plus GX hace lo mismo. `m68ktest` compara esos casos sin N ni Z
 y los cuenta aparte (1854 de DIVU y 2839 de DIVS).
+
+**El error de dirección y la división entre cero** siguen a MAME, no a las pruebas. Las SingleStepTests apilan un PC que cae
+en la propia instrucción o antes; el manual de Motorola dice que va de 2 a 10 bytes por delante, y así sale en MAME. Importa
+porque hay juegos cuyo manejador vuelve a ese PC. `m68ktest` se compila con `M68K_ERROR_COMO_SST`, que deja el marco de las
+pruebas, para que sigan comprobando lo demás; `tests/m68k_error_test.c` fija el que se usa. El detalle está
+en `gen/docs/ARQUITECTURA.md`.
 
 La escritura de TAS (`cpu.tas`) la decide el bus: el Genesis la ignora en la RAM; el Neo Geo la hace.
 

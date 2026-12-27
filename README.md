@@ -158,8 +158,8 @@ token.) Cuando la tabla de arriba cambie, actualiza `shared/contrato.py` y `test
 
 Los tres se compilan igual: mismos paquetes (MSYS2 UCRT64 en Windows), el mismo bloque común al principio del
 `Makefile` y los mismos objetivos, `make`, `make testroms` (ROMs de prueba libres), `make test` y `make dist`. El
-`.github/workflows/ci.yml` también es el mismo en los tres y corre esos pasos en Linux, macOS y Windows. Lo que cambia
-entre consolas queda dentro de esos objetivos.
+`.github/workflows/ci.yml` también es el mismo en los tres y corre esos pasos en Linux; en macOS y Windows, solo al
+publicar una versión. Lo que cambia entre consolas queda dentro de esos objetivos.
 
 El mando aleatorio de `--seed` es el mismo en los tres: `src/platform/random_pad.h` es idéntico en todos los repositorios
 (`tests/contract.py` lo comprueba), así que la misma semilla da la misma secuencia de botones.

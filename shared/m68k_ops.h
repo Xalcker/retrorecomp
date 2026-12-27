@@ -67,12 +67,15 @@ typedef struct {
     u32 pc;             /* dirección del opcode */
     u32 pf;             /* dirección de la palabra que está en irc (la siguiente de extensión) */
     u16 op;
-    u32 lf;             /* dirección de la última lectura de programa (el error de dirección apila lf - 2) */
+    u32 lf;             /* dirección de la última lectura de programa (de ella sale el PC que apila el error de dirección) */
 } X;
 
-/* Errores de dirección: acceso de palabra a una dirección impar (m68k.c). No vuelve. */
-enum { AE_READ = 0x10, AE_INSN = 0x08 };       /* bits del estado que se apila: R/W e I/N (I/N = 1: fuera de una instrucción) */
+/* Errores de dirección: acceso de palabra a una dirección impar (m68k.c). No vuelve. AE_INSN: leía programa (un salto). Si lo impar es
+ * el manejador de una excepción, su vector va en AE_VECTOR(vec) */
+enum { AE_READ = 0x10, AE_INSN = 0x08, AE_HECHO = 0x01 };        /* AE_HECHO: el acceso ya se hizo, con sus 4 ciclos */
+#define AE_VECTOR(vec) ((vec) << 8)
 M68K_NORET void m68k_address_error(X *x, u32 addr, int flags);
+M68K_NORET void m68k_write_error(X *x, u32 addr, int sz, u32 v);        /* lo mismo, de una escritura */
 /* Excepción de grupo 1 o 2: apila PC y SR, salta al vector. Devuelve el manejador. */
 u32  m68k_exception(X *x, int vec, u32 push_pc, int pre_idle);
 
@@ -105,7 +108,7 @@ M68K_INL u32 rd(X *x, u32 a, int sz)
 M68K_INL void wr(X *x, u32 a, int sz, u32 v)
 {
     if (sz == 0) { m68k_wr8(x->g, A24(a), (u8)v); return; }
-    if (a & 1) m68k_address_error(x, a, 0);
+    if (a & 1) m68k_write_error(x, a, sz, v);
     if (sz == 1) { m68k_wr16(x->g, A24(a), (u16)v); return; }
     m68k_wr16(x->g, A24(a), (u16)(v >> 16));
     m68k_wr16(x->g, A24(a + 2), (u16)v);
@@ -546,7 +549,15 @@ OPF(MOVE)
     int sz = move_size(op), dmode = op >> 6 & 7, dreg = op >> 9 & 7;
     Ea s; ea_at(x, &s, MODE, REG, sz, 1);
     u32 v = ea_get(x, &s, sz);
-    f_logic(c, v, sz);
+#ifdef M68K_ERROR_COMO_SST
+    const int tarde = 0;
+#else
+    /* Un long termina de cambiar las banderas después de la primera escritura, según de dónde viene y adónde va. Solo se nota si la
+     * dirección es impar: el error de dirección las apila a medias (m68k_write_error) */
+    const int mem = s.mode >= 2 && !(s.mode == 7 && s.reg == 4);
+    const int tarde = sz == 2 && (dmode == 2 || dmode == 3 || (mem ? dmode == 7 && dreg == 1 : dmode == 5 || dmode == 6));
+#endif
+    if (!tarde) f_logic(c, v, sz);
     if (dmode == 3) {                   /* (An)+: el registro avanza después de escribir */
         wr(x, c->a[dreg], sz, v);
         c->a[dreg] += step(sz, dreg);
@@ -574,6 +585,7 @@ OPF(MOVE)
         Ea d; ea_at(x, &d, dmode, dreg, sz, 0);
         ea_put(x, &d, sz, v);
     }
+    if (tarde) f_logic(c, v, sz);
     return fin(x);
 }
 
@@ -773,6 +785,7 @@ OPF(UNLK)
 {
     SETUP;
     int r = REG;
+    if (c->a[r] & 1) m68k_address_error(x, c->a[r], AE_READ);       /* la pila no se mueve hasta que la lectura sale bien */
     c->a[7] = c->a[r];
     u32 v = pop32(x);
     c->a[r] = v;
@@ -1006,10 +1019,15 @@ OPF(DIV)
     Ea e; ea_at(x, &e, MODE, REG, 1, 1);
     u32 s = ea_get(x, &e, 1);
     if (s == 0) {
-        /* División entre cero: N Z V C a 0 y se apila la dirección de la instrucción. Solo un caso
-         * de las SingleStepTests lo cubre (DIVU 5745). */
+#ifdef M68K_ERROR_COMO_SST
+        /* Solo un caso de las SingleStepTests lo cubre (DIVU 5745), y apila la dirección de la propia instrucción */
         c->fn = c->fz = c->fv = c->fc = 0;
         return m68k_exception(x, VEC_ZERODIV, pc, 10);
+#else
+        /* División entre cero: se apila la dirección de la instrucción siguiente, como en MAME y en el manual de Motorola */
+        c->fz = 1; c->fn = c->fv = c->fc = 0;
+        return m68k_exception(x, VEC_ZERODIV, x->pf, 10);
+#endif
     }
     u32 dd = c->d[dn];
     if (!(op & 0x100)) {

@@ -180,7 +180,99 @@ u32 m68k_exception(X *x, int vec, u32 push_pc, int pre_idle)
     wr(x, c->a[7], 1, sr);
     wr(x, c->a[7] + 2, 1, push_pc >> 16);
     u32 h = rd(x, (u32)vec * 4, 2);
+    if (h & 1) m68k_address_error(x, h, AE_READ | AE_INSN | AE_VECTOR(vec));
     return jump(x, h);
+}
+
+#ifdef M68K_ERROR_COMO_SST
+/* Las SingleStepTests dejan otro marco (su PC no está entre 2 y 10 bytes después de la instrucción, como pide el manual de Motorola).
+ * Con esta opción, que solo pone m68ktest, se deja como ellas: así comprueban todo lo demás */
+static u32 a_medias(X *x, u32 addr, int flags, u16 *status)
+{
+    int insn = flags & AE_INSN;
+    *status = (u16)(insn | (insn ? 2 : 1));
+    return insn ? addr - 4 : x->lf - 2;
+}
+#else
+/* Cómo queda el 68000 cuando la instrucción se corta en un acceso impar: devuelve el PC que se apila, pone en `status` el bit I/N y el
+ * código de función (1 = datos, 2 = programa), deja en x->op la instrucción que se apila y deshace en los registros lo que la que falló
+ * aún no había hecho.
+ *
+ * El PC que se apila es el del 68000 en ese momento, que va de 2 a 10 bytes por delante de la instrucción según lo que lleve leído, y
+ * hay manejadores que vuelven a él: con otro PC, el juego sigue por otro lado. Medido en MAME, instrucción por instrucción
+ * (gen/docs/ARQUITECTURA.md); tests/m68k_error_test.c fija un caso de cada clase */
+static u32 a_medias(X *x, u32 addr, int flags, u16 *status)
+{
+    M68k *c = x->c;
+    const u16 op = x->op;
+    const int mode = op >> 3 & 7, reg = op & 7, rx = op >> 9 & 7, vec = flags >> 8, kind = m68k_decode(op);
+    int largo = (op >> 6 & 3) == 2;
+    *status = 2;
+    if (vec) {                          /* el manejador de una excepción: I/N = 0 si la pidió la instrucción (TRAP, CHK...) */
+        if (vec < VEC_TRAP0 && vec != VEC_ZERODIV && vec != VEC_CHK && vec != VEC_TRAPV) *status |= AE_INSN;
+        return (u32)vec * 4;
+    }
+    if (flags & AE_INSN)                /* un salto */
+        switch (kind) {
+        case K_BCC: return (op & 0xFF00) == 0x6100 ? addr : x->pc + 2;          /* BSR ya cambió el PC */
+        case K_DBCC: c->d[reg] = (c->d[reg] & 0xFFFF0000u) | ((c->d[reg] + 1) & 0xFFFF); return x->pc + 4;
+        case K_JSR: return x->pc + (mode == 2 ? 2 : mode == 7 && reg == 1 ? 6 : 4);
+        default: return x->pc + 2;
+        }
+    *status = (flags & AE_READ) && mode == 7 && (reg == 2 || reg == 3) ? 2 : 1;  /* lo relativo al PC se lee como programa */
+    switch (kind) {
+    case K_RTS: case K_RTR: case K_RTE: case K_PEA: case K_BCC: return x->lf;
+    case K_JSR: case K_UNLK: case K_MOVEM: return x->lf + 2;
+    case K_LINK: c->a[7] += 4; c->a[reg] = addr; return x->lf + 2;
+    case K_MOVEMR: if (mode == 3) c->a[reg] -= 2; return x->lf + 2;
+    case K_ADDX: if (largo) c->a[(c->a[reg] & 1) ? reg : rx] += 2; return x->lf + 2;     /* aquí ya restó la mitad; el chip, nada */
+    case K_CMPM:
+        if (!(c->a[reg] & 1)) c->a[rx] -= largo ? 4 : 2; else if (largo) c->a[reg] -= 2;
+        return x->lf + 2;
+    case K_MOVE:
+        largo = op >> 12 == 2;
+        if (flags & AE_READ) break;
+        if ((op >> 6 & 7) == 4) {
+            if (largo) c->a[rx] += 2;
+            else x->op = m68k_peek16(x->g, A24(x->pf));         /* ya pasó a la instrucción siguiente, y apila esa */
+        }
+        return x->lf + ((op >> 6 & 7) == 2 || (op >> 6 & 7) == 3 ? 2 : 0);
+    case K_MOVEA: largo = op >> 12 == 2; break;
+    case K_ALUA: largo = op >> 8 & 1; break;
+    case K_IMM: case K_UNARY: case K_ALU: case K_QUICK: case K_TST: break;
+    default: largo = 0;
+    }
+    switch (mode) {                     /* la lectura de un operando */
+    case 3: if (largo) c->a[reg] -= 4; return x->lf;
+    case 4: return largo ? x->lf : x->lf + 2;
+    case 5: case 6: return x->lf - 2;
+    case 7: return reg < 2 ? x->lf : x->lf - 2;
+    default: return x->lf;
+    }
+}
+#endif
+
+/* La palabra llega a la memoria, sin el bit 0 de la dirección, y el error viene después: es lo que hace MAME (no está comprobado en una
+ * placa). De un long, la primera palabra */
+void m68k_write_error(X *x, u32 addr, int sz, u32 v)
+{
+#ifdef M68K_ERROR_COMO_SST
+    (void)sz; (void)v;
+    m68k_address_error(x, addr, 0);
+#else
+    M68k *c = x->c;
+    const int mode = x->op >> 3 & 7, dmode = x->op >> 6 & 7;
+    if (x->op >> 12 == 2 && sz == 2) {                      /* MOVE.L: las banderas, a medias (el `tarde` de k_MOVE) */
+        if (mode >= 2 && (x->op & 0x3F) != 0x3C) {
+            if (dmode == 2 || dmode == 3 || (dmode == 7 && (x->op >> 9 & 7) == 1)) f_logic(c, v & 0xFFFF, 1);
+        } else if (dmode == 5 || dmode == 6) {
+            c->fn = v >> 31;
+            if (v >> 16) c->fz = 0;
+        }
+    }
+    m68k_wr16(x->g, A24(addr) & ~1u, (u16)(sz == 2 ? v >> 16 : v));
+    m68k_address_error(x, addr, AE_HECHO);
+#endif
 }
 
 void m68k_address_error(X *x, u32 addr, int flags)
@@ -188,17 +280,21 @@ void m68k_address_error(X *x, u32 addr, int flags)
     M68k *c = x->c;
     struct M68K_HOST *g = x->g;
     int was_super = c->s;
+    u16 status;
+    u32 push_pc = a_medias(x, addr, flags, &status);
     u16 sr = enter_super(c);
     c->stopped = 0;
     g->exc_count[VEC_ADDRESS]++;
     u16 ir = x->op;
-    /* Estado: los bits altos son los del IR; R/W (1 = lectura), I/N (1 = lectura de programa) y el
-     * código de función (supervisor/usuario, programa/datos). Al saltar a una dirección impar se
-     * apila el destino menos 4; en un acceso de datos, la dirección de la última palabra leída. */
-    int insn = flags & AE_INSN;
-    u16 status = (u16)((ir & 0xFFE0) | (flags & (AE_READ | AE_INSN)) | (was_super ? 4 : 0) | (insn ? 2 : 1));
-    u32 push_pc = insn ? addr - 4 : x->lf - 2;
+    /* Estado: los bits altos son los del IR; R/W (1 = lectura), I/N y el código de función (supervisor/usuario, programa/datos) */
+    status = (u16)(status | (ir & 0xFFE0) | (flags & AE_READ) | (was_super ? 4 : 0));
+#ifdef M68K_ERROR_COMO_SST
     idle(x, 6);
+#else
+    /* En MAME, desde el acceso que falla hasta el manejador van 58 ciclos (56 si lo impar es el manejador de TRAP, TRAPV, CHK o la división
+     * entre cero). Las SingleStepTests y la tabla del manual dan 50 */
+    idle(x, 14 - ((flags & AE_HECHO) ? 4 : 0) - (flags >> 8 && !(status & AE_INSN) ? 2 : 0));
+#endif
     /* Una segunda falta durante el error de dirección detiene el CPU */
     u32 sp = c->a[7] - 14;
     if (sp & 1) { c->halted = 1; longjmp(*(jmp_buf *)g->jb, 1); }
@@ -262,7 +358,9 @@ static void interrupt(struct M68K_HOST *g, int lvl)
     wr(&xs, c->a[7] + 4, 1, c->pc & 0xFFFF);
     wr(&xs, c->a[7], 1, sr);
     wr(&xs, c->a[7] + 2, 1, c->pc >> 16);
-    jump(&xs, rd(&xs, (u32)(VEC_AUTO1 + lvl - 1) * 4, 2));
+    u32 h = rd(&xs, (u32)(VEC_AUTO1 + lvl - 1) * 4, 2);
+    if (h & 1) m68k_address_error(&xs, h, AE_READ | AE_INSN | AE_VECTOR(VEC_AUTO1 + lvl - 1));
+    jump(&xs, h);
 }
 
 /* Con la traza activa, lo que el intérprete ejecuta desde RAM (la consola lo pone al empezar la traza;

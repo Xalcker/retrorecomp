@@ -48,11 +48,8 @@ RAM») es el que no se reescribe así; `difftest` lo delataría).
 
 Comportamientos poco documentados que siguen a las pruebas: banderas N/V de ABCD/SBCD/NBCD; CHK
 compara primero con el límite (38 ciclos, N = signo) y luego el signo (40 ciclos, N = 1), y si no
-atrapa N no cambia; DIVS con desborde termina antes (16/18 ciclos); la
-división entre cero apila la dirección de la instrucción (solo un caso lo cubre); ASR con más pasos que
-bits deja C = X = 0; ADDQ.l a An tarda 6 ciclos. El error de dirección apila el IR, el estado (R/W,
-I/N, código de función), la dirección y como PC la última palabra de programa leída menos 2 (al saltar a
-una dirección impar, el destino menos 4); MOVE a `-(An)` hace el prefetch antes de escribir y un long
+atrapa N no cambia; DIVS con desborde termina antes (16/18 ciclos); ASR con más pasos que
+bits deja C = X = 0; ADDQ.l a An tarda 6 ciclos; MOVE a `-(An)` hace el prefetch antes de escribir y un long
 se escribe en dos pasos (la palabra baja primero), igual que MOVEM a `-(An)` y ADDX/SUBX con `-(An)`.
 
 **Donde no seguimos a las pruebas:** DIVU/DIVS con desborde dejan N = 1 y Z = 0 (las SingleStepTests
@@ -60,6 +57,25 @@ dejan N y Z sin cambiar). NBA Jam Tournament Edition lo demuestra: tras un `divu
 decide con `beq` cómo escribir su EEPROM, y solo con Z = 0 escribe páginas de 4 bytes y reconoce su
 partida al volver a arrancar; Genesis Plus GX hace lo mismo. `m68ktest` compara esos casos sin N ni Z
 y los cuenta aparte (1854 de DIVU y 2839 de DIVS).
+
+**El error de dirección y la división entre cero** siguen a MAME, no a las pruebas. Las SingleStepTests apilan un PC que cae
+en la propia instrucción o antes; el manual de Motorola dice que va de 2 a 10 bytes por delante, y así sale en MAME. Importa
+porque hay juegos cuyo manejador vuelve a ese PC. `m68ktest` se compila con `M68K_ERROR_COMO_SST`, que deja el marco de las
+pruebas, para que sigan comprobando lo demás; `tests/m68k_error_test.c` fija el que se usa. Lo que se midió:
+
+- **PC apilado:** depende de lo que la instrucción lleve leído. +2 al leer de `(An)`, `(An)+`, `d16(An)`, `d8(An,Xn)` o
+  relativo al PC; +4 de `-(An)` si es palabra (+2 si es long) y de `(xxx).w`; +6 de `(xxx).l`. En las escrituras de `MOVE` son 2
+  más a `(An)` y `(An)+`. `JMP`, `Bcc` y `BRA`, +2; `DBcc`, +4; `JSR`, de +2 a +6; `BSR`, el destino.
+- **Estado:** I/N = 0 salvo si lo impar es el manejador de una excepción que la instrucción no pide (medido en ilegal y en las
+  líneas A y F; privilegio, traza e interrupciones van igual, sin medir). Lo relativo al PC y los saltos llevan el código de
+  función de programa.
+- **Manejador impar:** si el vector de otra excepción es impar, el PC apilado es la dirección de ese vector.
+- **Registros:** `(An)+` y `-(An)` de palabra ya cambiaron el registro; `MOVE.l` y `ADDX.l` a `-(An)`, no. `MOVE.w` a `-(An)`
+  apila como IR la instrucción siguiente.
+- **Escrituras:** la palabra llega a la memoria, a la dirección par, y el error viene después. El manual dice lo contrario: que
+  el ciclo se aborta. Tampoco coinciden los ciclos: 58 en MAME desde el acceso, 50 en el manual y en las pruebas. Ninguno de los
+  dos está comprobado en hardware.
+- **División entre cero:** apila la dirección de la instrucción siguiente, también según el manual, y deja Z = 1.
 
 ## Temporización
 

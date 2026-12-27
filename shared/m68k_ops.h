@@ -161,6 +161,16 @@ M68K_INL u32 fin(X *x)
     return x->pf;
 }
 
+/* Fin de las que leen, modifican y escriben en memoria: el prefetch va antes de la escritura, y un long
+ * se escribe con la palabra baja primero (MOVE, en cambio, escribe la alta primero, salvo a -(An)) */
+M68K_INL u32 fin_wr(X *x, u32 a, int sz, u32 v)
+{
+    u32 next = fin(x);
+    if (sz == 2) { wr(x, a + 2, 1, v); wr(x, a, 1, v >> 16); }
+    else wr(x, a, sz, v);
+    return next;
+}
+
 /* Salto: llena la cola de prefetch en el destino */
 M68K_INL u32 jump(X *x, u32 target)
 {
@@ -335,6 +345,14 @@ M68K_INL void ea_put(X *x, const Ea *e, int sz, u32 v)
     }
 }
 
+/* ea_put y el fin de la instrucción, en el orden de fin_wr si el operando está en memoria */
+M68K_INL u32 fin_put(X *x, const Ea *e, int sz, u32 v)
+{
+    if (e->mode > 1) return fin_wr(x, e->addr, sz, v);
+    ea_put(x, e, sz, v);
+    return fin(x);
+}
+
 /* Dirección de un operando de control (LEA, PEA, MOVEM). idx: ciclos internos de d8(An,Xn) */
 M68K_INL u32 ea_ctrl(X *x, int mode, int reg, int idx)
 {
@@ -457,8 +475,7 @@ OPF(IMM)
     default: f_sub(c, s, d, sz, 0, 0, 0); r = d; break;
     }
     if (mode == 0 && sz == 2) idle(x, t == 6 ? 2 : 4);
-    if (t != 6) ea_put(x, &e, sz, r);
-    return fin(x);
+    return t != 6 ? fin_put(x, &e, sz, r) : fin(x);
 }
 
 /* ORI ANDI EORI a CCR (K_ICCR) o a SR (K_ISR, privilegiada) */
@@ -495,8 +512,8 @@ OPF(BIT)
         Ea e; ea_at(x, &e, mode, reg, 0, 1);
         u32 d = ea_get(x, &e, 0), m = 1u << bit;
         c->fz = !(d & m);
-        if (t) ea_put(x, &e, 0, t == 1 ? d ^ m : t == 2 ? d & ~m : d | m);
-        else if (mode == 7 && REG == 4) idle(x, 2);
+        if (t) return fin_put(x, &e, 0, t == 1 ? d ^ m : t == 2 ? d & ~m : d | m);
+        if (mode == 7 && REG == 4) idle(x, 2);
     }
     return fin(x);
 }
@@ -584,8 +601,7 @@ OPF(UNARY)
     default: r = ~d & msk(sz); f_logic(c, r, sz); break;
     }
     if (mode == 0 && sz == 2) idle(x, 2);
-    ea_put(x, &e, sz, r);
-    return fin(x);
+    return fin_put(x, &e, sz, r);
 }
 
 OPF(MOVEFSR)
@@ -595,8 +611,7 @@ OPF(MOVEFSR)
     Ea e; ea_at(x, &e, mode, REG, 1, 1);
     if (mode) ea_get(x, &e, 1);         /* el 68000 lee antes de escribir */
     else idle(x, 2);
-    ea_put(x, &e, 1, sr_of(c));
-    return fin(x);
+    return fin_put(x, &e, 1, sr_of(c));
 }
 
 M68K_INL u32 move_to_sr(struct M68K_HOST *g, u16 op, const u16 *ext_words, u32 pc, int to_sr)
@@ -636,9 +651,12 @@ OPF(LEA)
 OPF(PEA)
 {
     SETUP;
-    u32 a = ea_ctrl(x, MODE, REG, 4);
+    int mode = MODE, reg = REG;
+    u32 a = ea_ctrl(x, mode, reg, 4), next;
+    if (mode == 7 && reg <= 1) { push32(x, a); return fin(x); }        /* (xxx).w y (xxx).l: el prefetch va después */
+    next = fin(x);
     push32(x, a);
-    return fin(x);
+    return next;
 }
 
 OPF(NBCD)
@@ -648,8 +666,7 @@ OPF(NBCD)
     Ea e; ea_at(x, &e, mode, REG, 0, 1);
     u32 r = bcd_sub(c, ea_get(x, &e, 0), 0);
     if (mode == 0) idle(x, 2);
-    ea_put(x, &e, 0, r);
-    return fin(x);
+    return fin_put(x, &e, 0, r);
 }
 
 OPF(SWAP)
@@ -824,8 +841,14 @@ OPF(JSR)
     SETUP;
     u32 to = ea_jump(x, MODE, REG);
     if (to & 1) m68k_address_error(x, to, AE_READ | AE_INSN);
-    push32(x, x->pf);
-    return jump(x, to);
+    /* como jump(), con el apilado entre las dos lecturas del destino */
+    if (x->ext) { idle(x, 4); push32(x, x->pf); idle(x, 4); }
+    else {
+        u16 ir = fetchw(x, to);
+        push32(x, x->pf);
+        c->pc = to; c->ir = ir; c->irc = fetchw(x, to + 2);
+    }
+    return to;
 }
 
 OPF(JMP) { SETUP; u32 to = ea_jump(x, MODE, REG); return jump(x, to); }
@@ -846,8 +869,7 @@ OPF(QUICK)
     u32 d = ea_get(x, &e, sz);
     u32 r = sub ? f_sub(c, q, d, sz, 0, 0, 1) : f_add(c, q, d, sz, 0, 0);
     if (mode == 0 && sz == 2) idle(x, 4);
-    ea_put(x, &e, sz, r);
-    return fin(x);
+    return fin_put(x, &e, sz, r);
 }
 
 OPF(SCC)
@@ -857,8 +879,7 @@ OPF(SCC)
     Ea e; ea_at(x, &e, mode, REG, 0, 1);
     if (mode) ea_get(x, &e, 0);
     else if (t) idle(x, 2);
-    ea_put(x, &e, 0, t ? 0xFF : 0);
-    return fin(x);
+    return fin_put(x, &e, 0, t ? 0xFF : 0);
 }
 
 OPF(DBCC)
@@ -932,7 +953,7 @@ OPF(ALU)
         default:  r = f_add(c, s, d, sz, 0, 0); break;
         }
         if (mode == 0 && sz == 2) idle(x, 4);
-        ea_put(x, &e, sz, r);
+        return fin_put(x, &e, sz, r);
     }
     return fin(x);
 }
@@ -1022,20 +1043,21 @@ OPF(BCD)
         c->a[rx] -= step(0, rx); a = c->a[rx]; d = rd(x, a, 0);
     } else { s = c->d[ry] & 0xFF; d = c->d[rx] & 0xFF; }
     r = add ? bcd_add(c, s, d) : bcd_sub(c, s, d);
-    if (op & 8) wr(x, a, 0, r);
-    else { dput(c, rx, 0, r); idle(x, 2); }
+    if (op & 8) return fin_wr(x, a, 0, r);
+    dput(c, rx, 0, r);
+    idle(x, 2);
     return fin(x);
 }
 
-/* -(An) de ADDX/SUBX: un long se lee en dos pasos de 2 (si la dirección es impar, falla con An - 2) */
+/* -(An) de ADDX/SUBX: un long se lee en dos pasos de 2, la palabra baja primero (si la dirección es impar, falla con An - 2) */
 M68K_INL u32 rd_predec(X *x, int r, int sz)
 {
     M68k *c = x->c;
     if (sz == 2) {
         c->a[r] -= 2;
-        if (c->a[r] & 1) m68k_address_error(x, c->a[r], AE_READ);
+        u32 lo = rd(x, c->a[r], 1);
         c->a[r] -= 2;
-        return rd(x, c->a[r], 2);
+        return rd(x, c->a[r], 1) << 16 | lo;
     }
     c->a[r] -= step(sz, r);
     return rd(x, c->a[r], sz);
@@ -1053,8 +1075,15 @@ OPF(ADDX)
         d = rd_predec(x, rx, sz); a = c->a[rx];
     } else { s = c->d[ry] & msk(sz); d = c->d[rx] & msk(sz); }
     r = add ? f_add(c, s, d, sz, c->fx, 1) : f_sub(c, s, d, sz, c->fx, 1, 1);
-    if (op & 8) wr(x, a, sz, r);
-    else { dput(c, rx, sz, r); if (sz == 2) idle(x, 4); }
+    if ((op & 8) && sz == 2) {          /* el prefetch va entre las dos palabras */
+        wr(x, a + 2, 1, r);
+        u32 next = fin(x);
+        wr(x, a, 1, r >> 16);
+        return next;
+    }
+    if (op & 8) return fin_wr(x, a, sz, r);
+    dput(c, rx, sz, r);
+    if (sz == 2) idle(x, 4);
     return fin(x);
 }
 
@@ -1097,8 +1126,7 @@ OPF(SHIFTM)
     SETUP;
     Ea e; ea_at(x, &e, MODE, REG, 1, 1);
     u32 v = shift(c, op >> 9 & 3, op & 0x100, ea_get(x, &e, 1), 1, 1);
-    ea_put(x, &e, 1, v);
-    return fin(x);
+    return fin_put(x, &e, 1, v);
 }
 
 #undef MODE

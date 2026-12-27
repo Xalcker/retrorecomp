@@ -65,9 +65,11 @@ y los cuenta aparte (1854 de DIVU y 2839 de DIVS).
 
 Cada acceso del 68000 al bus son 4 ciclos (`m68k_fetch`, `m68k_rd*`, `m68k_wr*`); los ciclos
 internos van con `m68k_idle`. Los totales por instrucción coinciden con las SingleStepTests en todos
-los casos. El orden de los accesos dentro de una instrucción coincide en el 78 % de los casos
-(`m68ktest --bus`); lo que falta es sobre todo si una escritura va antes o después del último prefetch
-(4 ciclos dentro de la misma instrucción).
+los casos. El orden de los accesos dentro de una instrucción coincide en el 97 % de los casos
+(`m68ktest --bus`): las que leen, modifican y escriben hacen el prefetch antes de escribir, y un long va
+con la palabra baja primero (`fin_wr`; lo fija `tests/m68k_bus_test.c`). Fallan cinco familias: RTE y RTR leen la
+pila en otro orden, CHK y TRAPV no hacen el prefetch que va antes de la excepción (sus ciclos sí se cuentan)
+y TAS, porque su ciclo indivisible se hace como una lectura y una escritura.
 
 El 68000 además espera al VDP (la FIFO llena, ver VDP) y al refresco de la DRAM: 2 ciclos cada 128,
 cobrados en el límite de instrucción (`gen_after_step_inline`), para que el intérprete y el código
@@ -413,7 +415,7 @@ ella; luego el fondo), sombra y resalte (operadores con los colores 14 y 15 de l
 izquierda en blanco y pantalla apagada. `fb` guarda por pixel el color de 9 bits y el modo (normal,
 sombra, resalte); `vdp_argb` lo pasa a ARGB con los niveles no lineales de la consola.
 
-Sin emular todavía: el orden exacto de los accesos del 68000 dentro de una instrucción (78 % con `m68ktest --bus`), el
+Sin emular todavía: el orden exacto de los accesos del 68000 en RTE, RTR, CHK, TRAPV y TAS (ver «Temporización»), el
 modo 2 de entrelazado (doble resolución, como el 2 jugadores de Sonic 2), el modo 4 (SMS) y la
 posición exacta de HINT/VINT y del HBLANK dentro de la línea. Las orillas del DMA de relleno (qué pasa
 con el primer y el último byte) no están confirmadas con hardware.
@@ -677,7 +679,7 @@ juegos en `roms/`), en Linux, macOS y Windows en cada PR:
 de Overdrive y las SingleStepTests del Z80.
 
 **Todavía no:** PAL (312 líneas, 50 Hz; lo piden Overdrive 2 y los juegos solo europeos), el orden
-exacto de los accesos del 68000 dentro de una instrucción (78 % con `m68ktest --bus`), el entrelazado
+exacto de los accesos del 68000 en cinco instrucciones (97 % con `m68ktest --bus`), el entrelazado
 doble del VDP, la posición exacta de HINT/VINT/HBLANK en la línea, y el CSM del YM2612. La lista de
 cada fase está en [PLAN.md](PLAN.md).
 

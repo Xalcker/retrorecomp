@@ -50,7 +50,7 @@ make dist       # dist/nesrecomp-<versión>-<sistema>.tar.gz (sistema: linux, ma
 ```
 
 Son los mismos objetivos que en GBRecomp, GENRecomp y NEORecomp, y el CI (`.github/workflows/ci.yml`, el mismo flujo en los cuatro) corre exactamente
-eso en Linux, macOS y Windows. AccuracyCoin es opcional (`tests/accuracycoin.py`; usa uv):
+eso en Linux; en macOS y Windows, solo al publicar una versión. AccuracyCoin es opcional (`tests/accuracycoin.py`; usa uv):
 
 ```
 git clone --depth 1 https://github.com/100thCoin/AccuracyCoin testroms/accuracycoin

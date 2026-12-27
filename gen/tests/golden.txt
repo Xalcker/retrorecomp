@@ -9,7 +9,7 @@ c098bf38ddd755ab7caa4612d025be2039009eb2 hash imagen 1ad5c5fcc0d50d9b audio 4f9e
 55cdcba77f7fcd9994e748524d40c98089344160 hash imagen d96cfe8ab73cf574 audio ee795073bada0219  # Mortal Kombat 3 (USA).md
 99c5bc57fdea7f9df0cd8dec54160b162342344d hash imagen 89d3af5767224cd9 audio 222460589e40fba9  # NBA Jam (USA, Europe).md
 ddbf09c5e6ed5d528ef5ec816129a332c685f103 hash imagen f4ae4461be8c542e audio b465c9135d359131  # NBA Jam - Tournament Edition (World).md
-bc7ff6d6a8408f38562bc610f24645cad6c42629 hash imagen b8ce3c15347a102b audio 00e7c82aa1b73cb3  # Phantasy Star IV (USA).md
+bc7ff6d6a8408f38562bc610f24645cad6c42629 hash imagen d8975d2f11984d1f audio 8c48ad441e048361  # Phantasy Star IV (USA).md
 1d15ff596dd4f3b2c1212a2e0c6e2b72f62c001e hash imagen bb8557b78c2f35e9 audio 12782ec8fd026d54  # Ristar (USA, Europe).md
 9afea43ed627671b50dd4a2abdd043b235414b91 hash imagen a3dd48d8f151d9d3 audio 889fe798c7debf05  # Road Rash II (USA, Europe) (RR206).md
 cfbf98c36c776677290a872547ac47c53d2761d6 hash imagen c688d6b007747ee4 audio e9a8bc141ef630c4  # Sonic & Knuckles + Sonic The Hedgehog 3 (USA).md

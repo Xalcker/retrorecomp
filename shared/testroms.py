@@ -6,10 +6,12 @@ URLs depende el caché de ROMs de prueba del CI).
 """
 import gzip
 import hashlib
+import http.client
 import os
 import shutil
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -21,9 +23,19 @@ GITHUB = "https://github.com"
 SST_68000 = "https://codeload.github.com/SingleStepTests/680x0/tar.gz/e0d5ece9670205cc84a0101081837deb446f86a3"
 SST_Z80 = "https://codeload.github.com/SingleStepTests/z80/tar.gz/ebe1875d48f374bcfd4b505d8eb8ee751568b5f7"
 
+# Las demos de scene.org: /get/ manda a un espejo que elige el sitio, y a veces no responde (tumbaba el CI). Entonces se
+# prueban otros dos, directamente: el SHA-256 es el mismo en todos
+SCENE = ("https://files.scene.org/get/", "https://archive.scene.org/pub/", "https://mirror.netcologne.de/scene.org/")
+# Las demos que faltan porque ningún espejo respondió, una por línea (solo con DEMOS_OPCIONALES; lo lee tests/ci_sistema.py)
+SIN_BAJAR = "build/sin_bajar.txt"
+
 
 class Falla(Exception):
     pass
+
+
+class SinRespuesta(Falla):
+    """El servidor no respondió o cortó la descarga: del archivo no se sabe nada malo"""
 
 
 def sha256(ruta):
@@ -34,22 +46,26 @@ def sha256(ruta):
     return h.hexdigest()
 
 
-def bajar(url, destino):
-    """Baja url a destino (sigue las redirecciones); Falla si no se puede"""
+def bajar(url, destino, espera=120):
+    """Baja url a destino (sigue las redirecciones); Falla si no se puede, y SinRespuesta si es cosa del servidor o de la red.
+    `espera`: cuántos segundos aguanta sin recibir nada"""
     os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "retrorecomp-testroms"})
-        with urllib.request.urlopen(req, timeout=120) as r, open(destino, "wb") as f:
+        with urllib.request.urlopen(req, timeout=espera) as r, open(destino, "wb") as f:
             shutil.copyfileobj(r, f, 1 << 20)
-    except (OSError, ValueError) as e:
+            if r.length:   # lo que faltaba por llegar: al leer por partes, urllib no avisa que se cortó
+                raise http.client.IncompleteRead(b"", r.length)
+    except (OSError, ValueError, http.client.HTTPException) as e:
         if os.path.exists(destino):
             os.remove(destino)
-        raise Falla(f"no se pudo bajar {url}: {e}")
+        no_esta = isinstance(e, ValueError) or isinstance(e, urllib.error.HTTPError) and e.code in (404, 410)
+        raise (Falla if no_esta else SinRespuesta)(f"no se pudo bajar {url}: {e}")
 
 
-def bajar_verificado(url, suma, destino):
+def bajar_verificado(url, suma, destino, espera=120):
     """Baja url a destino y comprueba su SHA-256 (si no coincide, lo borra)"""
-    bajar(url, destino)
+    bajar(url, destino, espera)
     if sha256(destino) != suma:
         os.remove(destino)
         raise Falla(f"{url}: el SHA-256 no coincide")
@@ -143,13 +159,29 @@ def zip_get(url, suma, carpeta, *miembros):
 
 
 def demo_scene(archivo, suma, miembro, destino):
-    """Una demo de scene.org: baja el zip, comprueba su SHA-256 y saca el miembro a testroms/demos/destino"""
+    """Una demo de scene.org: baja el zip del primer espejo que responda, comprueba su SHA-256 y saca el miembro a
+    testroms/demos/destino. Con DEMOS_OPCIONALES=1 (el CI), si ningún espejo responde avisa y sigue sin ella: las pruebas
+    que la usan se omiten. Un zip que no está o que no es el esperado siempre es falla"""
     if os.path.isfile(f"testroms/demos/{destino}"):
         print(f"testroms/demos/{destino} ya está")
         return
     os.makedirs("testroms/demos", exist_ok=True)
     z = f"build/{os.path.basename(archivo)}"
-    bajar_verificado(f"https://files.scene.org/get/{archivo}", suma, z)
+    fallas = []
+    for espejo in SCENE:
+        try:
+            bajar_verificado(espejo + archivo, suma, z, espera=30)
+            break
+        except Falla as e:
+            print(e, flush=True)
+            fallas.append(e)
+    else:
+        if not os.environ.get("DEMOS_OPCIONALES") or not all(isinstance(e, SinRespuesta) for e in fallas):
+            raise Falla(f"{destino}: no se pudo bajar de scene.org ni de sus espejos")
+        print(f"::warning title=Falta una demo::{destino}: ni scene.org ni sus espejos respondieron; se omiten las pruebas que la usan")
+        with open(SIN_BAJAR, "a", encoding="utf-8", newline="\n") as f:
+            f.write(destino + "\n")
+        return
     with zipfile.ZipFile(z) as zf, open(f"testroms/demos/{destino}", "wb") as f:
         f.write(zf.read(miembro))
     os.remove(z)

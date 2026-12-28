@@ -20,6 +20,9 @@
  *   SingleStepTests: 9 en IN/OUT (n), 13 con un prefijo DD/FD delante; 10 en IN/OUT (C); 11 en INI, IND,
  *   INIR e INDR; 14 en OUTI, OUTD, OTIR y OTDR; z80test --recomp lo comprueba). El Master System lo usa
  *   para los contadores y las interrupciones del VDP; sin definirlo no hace nada.
+ * - Z80_INT_BUS(g), opcional: el byte que el dispositivo pone en el bus de datos cuando el Z80 atiende la INT
+ *   (z80_service, en z80.c). En IM 2 es la parte baja de la dirección del vector; en IM 0, un RST. Sin definirlo
+ *   es $FF, el bus sin nadie, como en las tres consolas; en IM 1 no se mira.
  */
 #ifndef Z80_OPS_H
 #define Z80_OPS_H
@@ -34,6 +37,10 @@
 
 #ifndef Z80_IO_AT
 #define Z80_IO_AT(g, t) ((void)0)
+#endif
+
+#ifndef Z80_INT_BUS
+#define Z80_INT_BUS(g) 0xFF
 #endif
 
 enum { Z80F_C = 0x01, Z80F_N = 0x02, Z80F_P = 0x04, Z80F_X = 0x08, Z80F_H = 0x10, Z80F_Y = 0x20, Z80F_Z = 0x40, Z80F_S = 0x80 };

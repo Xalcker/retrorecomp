@@ -26,7 +26,8 @@ mismo contrato de línea de comandos.
   `m68k.c` (decodificador con validación de modos, excepciones, error de dirección, interrupciones
   por nivel, traza). Ciclos por acceso al bus más los internos. Las 1 000 058 SingleStepTests pasan por
   el intérprete y por el camino del código generado (`m68ktest`, `--recomp`; en `make test`). Pendiente
-  para la fase 3: el orden exacto de los accesos dentro de una instrucción (78 % con `--bus`).
+  para la fase 3: el orden exacto de los accesos dentro de una instrucción (78 % con `--bus`; 97 % desde
+  diciembre de 2026).
   Sin probar todavía con hardware: interrupciones, traza y reset (llegan con el bus y el VDP).
 - [x] **2. Bus y cartucho.** Mapa de memoria (`bus.c`), RAM, E/S y mandos de 3 y 6 botones (`io.c`),
   pedido y reset del bus del Z80, SRAM de la cabecera (y guardarla), mapper de SSF2, TMSS (apagado
